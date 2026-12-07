@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "duplicate-file-check"
+version = "0.1.0"
+description = "Read-only duplicate content scanner with deterministic text and JSON reports"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{name = "Soumil Makhija"}]
+dependencies = []
+
+[project.scripts]
+duplicate-file-check = "duplicate_file_check.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
