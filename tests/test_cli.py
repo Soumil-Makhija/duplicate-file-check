@@ -30,7 +30,7 @@ class CLITests(unittest.TestCase):
         (self.root / 'a').write_bytes(b'data')
         (self.root / 'b').write_bytes(b'data')
         result = self.run_cli(self.root, '--format', 'json')
-        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertTrue(report['complete'])
         self.assertEqual(report['schema_version'], 1)

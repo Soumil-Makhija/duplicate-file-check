@@ -97,6 +97,9 @@ adversarial filesystem security boundary. The tool skips symlinks it observes;
 concurrent directory replacement can still race with traversal. Freeze writes or
 scan a read-only snapshot when consistency matters. Metadata checks detect common
 file changes but cannot guarantee that previously scanned files stay unchanged.
+On Windows, change-time checks compare metadata from the same API: Python's path
+and descriptor APIs can [return different change-time meanings](https://github.com/python/cpython/issues/157671).
+Cross-API comparisons still check device/inode, size and modification time.
 Matching SHA-256 values are a practical content identity check; no second bytewise
 comparison or guarantee against deliberate hash collisions is provided. Directory
 mounts are traversed, and no archive contents are unpacked. Reads may update access

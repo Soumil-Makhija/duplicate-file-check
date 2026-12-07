@@ -18,9 +18,21 @@ class _File:
     metadata: os.stat_result
 
 
-def _signature(metadata: os.stat_result) -> tuple[int, ...]:
-    return (metadata.st_dev, metadata.st_ino, metadata.st_size,
-            metadata.st_mtime_ns, metadata.st_ctime_ns)
+def _fields(*, cross_api: bool = False) -> tuple[str, ...]:
+    fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns")
+    # Windows stat/lstat and fstat can disagree about ctime's meaning:
+    # https://github.com/python/cpython/issues/157671
+    # Keep ctime guards for comparisons made through the same API.
+    return fields if cross_api and os.name == "nt" else (*fields, "st_ctime_ns")
+
+
+def _signature(metadata: os.stat_result, *, cross_api: bool = False) -> tuple[int, ...]:
+    return tuple(getattr(metadata, field) for field in _fields(cross_api=cross_api))
+
+
+def _changed_fields(before: os.stat_result, after: os.stat_result, *, cross_api: bool = False) -> str:
+    return ", ".join(field for field in _fields(cross_api=cross_api)
+                     if getattr(before, field) != getattr(after, field))
 
 
 def _hash_file(file: _File) -> tuple[str, int]:
@@ -29,8 +41,11 @@ def _hash_file(file: _File) -> tuple[str, int]:
     descriptor = os.open(file.path, flags)
     with os.fdopen(descriptor, "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or _signature(before) != _signature(file.metadata):
-            raise OSError("file changed before hashing; run again on a stable tree")
+        if (not stat.S_ISREG(before.st_mode)
+                or _signature(before, cross_api=True) != _signature(file.metadata, cross_api=True)):
+            changed = _changed_fields(file.metadata, before, cross_api=True) or "file type"
+            raise OSError(f"file changed before hashing ({changed}); "
+                          "run again on a stable tree")
         digest = hashlib.sha256()
         remaining = before.st_size
         while remaining:
@@ -44,9 +59,13 @@ def _hash_file(file: _File) -> tuple[str, int]:
         after = os.fstat(stream.fileno())
         current = file.path.lstat()
         if (_signature(before) != _signature(after)
-                or _signature(before) != _signature(current)
+                or _signature(file.metadata) != _signature(current)
+                or _signature(before, cross_api=True) != _signature(current, cross_api=True)
                 or not stat.S_ISREG(current.st_mode)):
-            raise OSError("file changed while hashing; run again on a stable tree")
+            changed = (_changed_fields(before, after)
+                       or _changed_fields(file.metadata, current)
+                       or _changed_fields(before, current, cross_api=True) or "file type")
+            raise OSError(f"file changed while hashing ({changed}); run again on a stable tree")
     return digest.hexdigest(), before.st_size
 
 

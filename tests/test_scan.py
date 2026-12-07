@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -29,7 +30,7 @@ class ScanTests(unittest.TestCase):
         second = self.write('elsewhere/copy.txt', b'\x00same contents\xff')
         self.write('unique.bin', b'different')
         report = scan([self.root])
-        self.assertTrue(report['complete'])
+        self.assertTrue(report['complete'], report['errors'])
         self.assertEqual(report['schema_version'], 1)
         self.assertEqual(report['errors'], [])
         self.assertEqual(report['groups'], [{
@@ -48,7 +49,7 @@ class ScanTests(unittest.TestCase):
         first = self.write('large-a', content)
         second = self.write('large-b', content)
         report = scan([self.root])
-        self.assertTrue(report['complete'])
+        self.assertTrue(report['complete'], report['errors'])
         self.assertEqual(report['groups'], [{
             'size_bytes': len(content),
             'sha256': hashlib.sha256(content).hexdigest(),
@@ -64,6 +65,18 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(report['groups'], [])
         self.assertEqual(report['summary']['files_hashed'], 2)
         self.assertEqual(report['summary']['bytes_hashed'], 8)
+
+    def test_files_modified_since_creation_are_stable_scan_candidates(self):
+        first = self.write('a', b'initial')
+        second = self.write('b', b'initial')
+        # Separate Windows birth time from last-write/metadata-change time.
+        time.sleep(0.02)
+        first.write_bytes(b'updated')
+        second.write_bytes(b'updated')
+        report = scan([self.root])
+        self.assertTrue(report['complete'], report['errors'])
+        self.assertEqual(report['groups'][0]['sha256'], hashlib.sha256(b'updated').hexdigest())
+        self.assertEqual(report['summary']['redundant_bytes'], 7)
 
     def test_size_prefilter_avoids_hashing_unmatched_sizes(self):
         self.write('one', b'a')
@@ -163,7 +176,8 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(report['summary']['files_scanned'], 2)
         self.assertEqual(report['summary']['skipped_excluded'], 2)
         self.assertEqual(report['summary']['duplicate_files'], 2)
-        self.assertTrue(all('/keep/' in p for p in report['groups'][0]['paths']))
+        self.assertTrue(all(Path(p).parent == self.root / 'keep'
+                            for p in report['groups'][0]['paths']))
 
     def test_relative_path_exclusion_and_standalone_file_exclusion(self):
         a = self.write('nested/a.bin', b'data')
